@@ -9,6 +9,8 @@ Native OpenWrt 25.12 LuCI application and zero-dependency C11 daemon (`rtcd`) fo
 * **AT24C32 4 KiB EEPROM Inspector:** Reports capacity, non-`0xFF` byte usage, whole-chip CRC32, and provides a read-only paginated 256-byte hex + ASCII viewer.
 * **Zero Flash Wear & Native LuCI 25.12 UI:** Stores all telemetry history strictly in RAM (`/var/run/rtc/state.json` + in-RAM ring buffer), obeys OpenWrt's global LuCI refresh interval (`L.env.pollinterval` + top-bar Auto Refresh when `ui_refresh_s = 0`), provides a **Status → Overview** widget (`26_rtc.js`), and includes a full tabbed **Status → Hardware RTC** dashboard & UCI configuration page.
 
+* **Complete Chrony NTP / NTS Monitoring & Client Lookup (`Status → Hardware RTC → Chrony NTP / NTS`):** Full real-time visibility into `chronyc tracking`, `activity`, `serverstats`, merged `sources` + `sourcestats` + `authdata` (NTS keys/cookies) + `selectdata`, per-peer `ntpdata`, `/var/log/chrony/tracking.log`-bootstrapped Live Charts, safe `chronyc` controls (`burst`, `refresh`, `reload sources`, `cyclelogs`, guarded `makestep`), and an interactive **Connected Clients Lookup** resolving client IPs to hostnames, MACs, and interfaces via DHCP leases, `/etc/hosts`, ARP, and `luci-rpc` host hints.
+
 ## Verification
 
 ```sh

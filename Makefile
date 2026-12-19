@@ -20,6 +20,7 @@ test: san all
 	python3 tests/test-rtcd.py ./rtcd-san
 	python3 tests/test-rtcd.py ./rtcd
 	node --check htdocs/luci-static/resources/view/status/rtc/dashboard.js
+	node --check htdocs/luci-static/resources/view/status/rtc/chrony.js
 	node --check htdocs/luci-static/resources/view/status/rtc/config.js
 	node --check htdocs/luci-static/resources/view/status/include/26_rtc.js
 	node tests/test-views.cjs

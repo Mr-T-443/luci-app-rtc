@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-rtc
 PKG_VERSION:=1.0.0
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 PKG_LICENSE:=GPL-2.0-or-later
 
 include $(INCLUDE_DIR)/package.mk
@@ -57,6 +57,7 @@ define Package/luci-app-rtc/install
 	$(INSTALL_DATA) $(CURDIR)/../root/usr/share/rpcd/acl.d/luci-app-rtc.json $(1)/usr/share/rpcd/acl.d/luci-app-rtc.json
 	$(INSTALL_DATA) $(CURDIR)/../root/usr/share/luci/menu.d/luci-app-rtc.json $(1)/usr/share/luci/menu.d/luci-app-rtc.json
 	$(INSTALL_DATA) $(CURDIR)/../htdocs/luci-static/resources/view/status/rtc/dashboard.js $(1)/www/luci-static/resources/view/status/rtc/dashboard.js
+	$(INSTALL_DATA) $(CURDIR)/../htdocs/luci-static/resources/view/status/rtc/chrony.js $(1)/www/luci-static/resources/view/status/rtc/chrony.js
 	$(INSTALL_DATA) $(CURDIR)/../htdocs/luci-static/resources/view/status/rtc/rtc.css $(1)/www/luci-static/resources/view/status/rtc/rtc.css
 	$(INSTALL_DATA) $(CURDIR)/../htdocs/luci-static/resources/view/status/rtc/config.js $(1)/www/luci-static/resources/view/status/rtc/config.js
 	$(INSTALL_DATA) $(CURDIR)/../htdocs/luci-static/resources/view/status/include/26_rtc.js $(1)/www/luci-static/resources/view/status/include/26_rtc.js

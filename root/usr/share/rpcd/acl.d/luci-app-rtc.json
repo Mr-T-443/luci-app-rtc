@@ -1,15 +1,15 @@
 {
 	"luci-app-rtc": {
-		"description": "Grant access to DS3231 Hardware RTC dashboard, PPS/EEPROM diagnostics, and UCI configuration",
+		"description": "Grant access to DS3231 Hardware RTC, Chrony NTP/NTS monitoring, client lookup, and UCI configuration",
 		"read": {
 			"ubus": {
-				"luci.rtc": [ "status", "history", "eeprom", "export_jsonl" ]
+				"luci.rtc": [ "status", "history", "eeprom", "export_jsonl", "chrony", "chrony_client_lookup" ]
 			},
 			"uci": [ "rtc" ]
 		},
 		"write": {
 			"ubus": {
-				"luci.rtc": [ "action" ]
+				"luci.rtc": [ "action", "chrony_action" ]
 			},
 			"uci": [ "rtc" ]
 		}

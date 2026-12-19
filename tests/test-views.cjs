@@ -12,6 +12,7 @@ function makeEl(tag, attrs, children) {
 		className: (attrs && attrs.class) || '',
 		children: Array.isArray(children) ? children : (children != null ? [children] : []),
 		setAttribute(k, v) { this.attrs[k] = String(v); },
+		addEventListener() {},
 		appendChild(c) { this.children.push(c); }
 	};
 }
@@ -103,10 +104,50 @@ const sampleStatus = {
 };
 
 const root = path.resolve(__dirname, '..');
+const sampleChrony = {
+	ok: true, installed: true, nts_active: 8, nts_server: true, pps_refclock: true,
+	tracking: {
+		ref_id: '0E8B3C6B', ref_name: 'time.nplindia.in', stratum: 2, ref_time: 1797673657,
+		sys_offset_s: 0.000012, last_offset_s: -0.00015, rms_offset_s: 0.00045,
+		freq_ppm: -14.297, resid_freq_ppm: -0.12, skew_ppm: 0.85,
+		root_delay_s: 0.036, root_disp_s: 0.0018, update_iv_s: 64.2, leap: 'Normal'
+	},
+	activity: { online: 14, offline: 0, burst_online: 0, burst_offline: 0, unresolved: 0 },
+	serverstats: {
+		ntp_rx: 42, ntp_drop: 0, cmd_rx: 120, cmd_drop: 0, log_drop: 0,
+		ntske_acc: 3, ntske_drop: 0, ntp_auth: 9, ntp_xleave: 0, ts_held: 0, ts_span: 0,
+		rx_daemon_ts: 0, tx_daemon_ts: 42, rx_kernel_ts: 42, tx_kernel_ts: 0, rx_hw_ts: 0, tx_hw_ts: 0
+	},
+	sources: [
+		{ mode: '^', state: '*', name: 'time.nplindia.in', stratum: 1, poll: 6, reach: '377', last_rx: 12,
+		  orig_offset_s: 0.0001, adj_offset_s: 0.0001, err_s: 0.019,
+		  stats: { np: 8, nr: 5, span: 420, freq_ppm: -0.4, skew_ppm: 1.2, est_offset_s: 0.0001, std_dev_s: 0.0002 },
+		  auth: { mode: 'NTS', key_id: 1, type: 15, klen: 256, last_s: 120, atmp: 0, nak: 0, cookies: 8, clen: 100 },
+		  sel: { sel_state: 'S', auth_ok: true, last_s: 12, score: 1.0, lo_s: -0.01, hi_s: 0.01, leap: 'Normal' } }
+	],
+	ntpdata: [
+		{ remote: '14.139.60.107', remote_id: '0E8B3C6B', port: 123, local: '120.60.105.193', leap: 'Normal',
+		  version: 4, mode: 'Server', stratum: 1, poll: 6, precision: -26, root_delay_s: 0.0001, root_disp_s: 0.0001,
+		  ref_id: 'PPS', ref_time: 1797673657, offset_s: 0.0001, peer_delay_s: 0.038, peer_disp_s: 0.0004,
+		  resp_time_s: 0.00004, jitter_asym: 0, tests: '111 111 1111', interleaved: false, auth: true,
+		  tx_ts: 'Daemon', rx_ts: 'Kernel', total_tx: 8, total_rx: 8, valid_rx: 8, good_rx: 8, kernel_rx: 8 }
+	],
+	clients: [
+		{ ip: '192.168.1.81', host: 'mr90x', mac: '00:eb:d8:cc:93:d1', iface: 'br-lan',
+		  ntp_pkts: 12, ntp_drop: 0, ntp_iv: 6, ntp_last_s: 18, cmd_pkts: 0, cmd_drop: 0, cmd_last_s: null }
+	],
+	history: [
+		['2026-12-19 09:49:00', 0.0002, -14.2, 0.036, 0.0018, 2],
+		['2026-12-19 09:50:00', 0.000012, -14.297, 0.036, 0.0018, 2]
+	]
+};
+
 const rpcMock = (spec) => {
 	if (spec.method === 'status') return sampleStatus;
 	if (spec.method === 'history') return { samples: [[1797671809, 49.75, 10, -4800, 1.2, 1, 0], [1797671811, 49.75, 12, -4869, 1.25, 1, 0]] };
 	if (spec.method === 'eeprom') return { ok: true, offset: 0, len: 16, size: 4096, hex: '4453333233314f4bffffffffffffffff' };
+	if (spec.method === 'chrony') return sampleChrony;
+	if (spec.method === 'chrony_client_lookup') return { ok: true, query: 'mr90x', total: 1, matched: 1, clients: sampleChrony.clients };
 	return { ok: true, msg: 'ok' };
 };
 
@@ -131,7 +172,16 @@ const rpcMock = (spec) => {
 	assert.strictEqual(incTree.tag, 'table');
 	assert(incJson.includes('49.75 °C') && incJson.includes('#4001'));
 
-	console.log('  [PASS] LuCI RTC dashboard, config & 26_rtc overview views rendered cleanly');
+	assert(incJson.includes('time.nplindia.in') && incJson.includes('8 NTS'));
+
+	const ch = loadLuciModule(path.join(root, 'htdocs/luci-static/resources/view/status/rtc/chrony.js'), rpcMock);
+	const chTree = ch.mod.render(await ch.mod.load());
+	const chJson = JSON.stringify(chTree);
+	assert.strictEqual(chTree.tag, 'div');
+	assert(chJson.includes('time.nplindia.in') && chJson.includes('mr90x') && chJson.includes('00:eb:d8:cc:93:d1'));
+	assert.strictEqual(ch.sandbox._pollIv, undefined, 'chrony.js must defer to LuCI pollinterval when ui_refresh_s=0');
+
+	console.log('  [PASS] LuCI RTC dashboard, chrony, config & 26_rtc overview views rendered cleanly');
 })().catch((e) => {
 	console.error(e);
 	process.exit(1);

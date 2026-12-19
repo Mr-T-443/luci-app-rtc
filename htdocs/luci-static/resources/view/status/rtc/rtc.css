@@ -556,3 +556,43 @@
 	width: 76px !important;
 	text-align: right;
 }
+
+.rtc-scroll-x {
+	width: 100%;
+	overflow-x: auto;
+}
+
+.rtc-filter-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.rtc-search-input {
+	min-width: 220px;
+	max-width: 320px;
+}
+
+.rtc-mono {
+	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.rtc-reach-bar {
+	display: inline-flex;
+	gap: 2px;
+	align-items: center;
+	vertical-align: middle;
+	margin-left: 6px;
+}
+
+.rtc-reach-bit {
+	width: 6px;
+	height: 10px;
+	border-radius: 2px;
+	background: var(--rtc-border);
+}
+
+.rtc-reach-bit.on {
+	background: var(--rtc-ok);
+}

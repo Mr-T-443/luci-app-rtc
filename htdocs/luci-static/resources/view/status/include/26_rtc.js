@@ -3,6 +3,7 @@
 'require rpc';
 
 var callStatus = rpc.declare({ object: 'luci.rtc', method: 'status', expect: {} });
+var callChrony = rpc.declare({ object: 'luci.rtc', method: 'chrony', params: ['history'], expect: {} });
 
 function prop(obj, key, def) {
 	return (obj && obj[key] != null) ? obj[key] : def;
@@ -53,34 +54,67 @@ function fmtRtcStatus(ds, ntp) {
 	]);
 }
 
+function fmtTempTrim(ds) {
+	var t = (ds.temp_c != null) ? (Number(ds.temp_c).toFixed(2) + ' °C') : '—';
+	var ag = prop(ds, 'aging', 0);
+	return t + '  •  Aging ' + ag + ' (' + (ag * 0.1).toFixed(1) + ' ppm)  •  32kHz ' + (prop(ds, 'en32khz', false) ? 'ON' : 'OFF');
+}
+
+function fmtPpsRow(pps, ntp) {
+	if (!prop(pps, 'ok', false))
+		return 'Not active';
+	return 'Seq #' + prop(pps, 'seq', 0) + '  •  Offset ' + fmtUs(prop(pps, 'offset_us', null)) +
+		'  •  Kernel Freq ' + Number(prop(ntp, 'freq_ppm', 0)).toFixed(3) + ' ppm';
+}
+
+function fmtEepromRow(ee) {
+	if (!prop(ee, 'ok', false))
+		return 'Not present';
+	var crc = (Number(prop(ee, 'crc32', 0)) >>> 0).toString(16).padStart(8, '0');
+	return prop(ee, 'used', 0) + ' / ' + prop(ee, 'size', 0) + ' B used  •  CRC32 0x' + crc;
+}
+
+function fmtChronyRow(ch) {
+	var tr = prop(ch, 'tracking', {});
+	var act = prop(ch, 'activity', {});
+	var cls = (prop(ch, 'clients', []) || []).filter(function(c) { return prop(c, 'ntp_pkts', 0) > 0; });
+	var offUs = (tr.sys_offset_s != null) ? (tr.sys_offset_s * 1e6) : null;
+	var rmsUs = (tr.rms_offset_s != null) ? (tr.rms_offset_s * 1e6) : null;
+	return E('span', {}, [
+		badge('S' + prop(tr, 'stratum', '?'), 'success'),
+		' ',
+		badge(prop(ch, 'nts_active', 0) + ' NTS', 'notice'),
+		'  ' + prop(tr, 'ref_name', '—') +
+		'  •  Off ' + fmtUs(offUs) + ' (RMS ' + fmtUs(rmsUs) + ')' +
+		'  •  ' + prop(act, 'online', 0) + ' online  •  ' + cls.length + ' LAN clients'
+	]);
+}
+
 return baseclass.extend({
-	title: _('Hardware RTC (DS3231)'),
+	title: _('Hardware RTC (DS3231) & Chrony NTP'),
 
 	load: function() {
-		return L.resolveDefault(callStatus(), null);
+		return Promise.all([
+			L.resolveDefault(callStatus(), null),
+			L.resolveDefault(callChrony(false), null)
+		]);
 	},
 
-	render: function(st) {
+	render: function(data) {
+		var st = Array.isArray(data) ? data[0] : data;
+		var ch = Array.isArray(data) ? data[1] : null;
 		if (!st || !st.ds3231)
 			return E('div', { class: 'cbi-section' }, 'rtcd collector is not running.');
 
-		var ds = prop(st, 'ds3231', {}), pps = prop(st, 'pps', {});
-		var ntp = prop(st, 'ntp', {}), ee = prop(st, 'eeprom', {});
-		var tempStr = (ds.temp_c != null ? Number(ds.temp_c).toFixed(2) + ' °C' : '—') +
-			'  •  Aging ' + prop(ds, 'aging', 0) + ' (' + (prop(ds, 'aging', 0) * 0.1).toFixed(1) + ' ppm)' +
-			'  •  32kHz ' + (prop(ds, 'en32khz', false) ? 'ON' : 'OFF');
-		var ppsStr = prop(pps, 'ok', false) ?
-			('Seq #' + prop(pps, 'seq', 0) + '  •  Offset ' + fmtUs(prop(pps, 'offset_us', null)) +
-			'  •  Kernel Freq ' + Number(prop(ntp, 'freq_ppm', 0)).toFixed(3) + ' ppm') : 'Not active';
-		var eeStr = prop(ee, 'ok', false) ?
-			(prop(ee, 'used', 0) + ' / ' + prop(ee, 'size', 0) + ' B used  •  CRC32 0x' +
-			(Number(prop(ee, 'crc32', 0)) >>> 0).toString(16).padStart(8, '0')) : 'Not present';
-
-		return E('table', { class: 'table' }, [
-			row('Status & Clock', fmtRtcStatus(ds, ntp)),
-			row('TCXO Thermal & Trim', tempStr),
-			row('1 Hz PPS & Discipline', ppsStr),
-			row('AT24C32 EEPROM', eeStr)
-		]);
+		var ds = prop(st, 'ds3231', {}), ntp = prop(st, 'ntp', {});
+		var rows = [
+			row('DS3231 Status & Clock', fmtRtcStatus(ds, ntp)),
+			row('TCXO Thermal & Trim', fmtTempTrim(ds)),
+			row('1 Hz PPS & Discipline', fmtPpsRow(prop(st, 'pps', {}), ntp)),
+			row('AT24C32 EEPROM', fmtEepromRow(prop(st, 'eeprom', {})))
+		];
+		if (ch && ch.ok && ch.tracking)
+			rows.push(row('Chrony NTP / NTS', fmtChronyRow(ch)));
+		return E('table', { class: 'table' }, rows);
 	}
 });

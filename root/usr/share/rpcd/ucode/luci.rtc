@@ -1,19 +1,25 @@
 'use strict';
 
-import { readfile, popen } from 'fs';
+import { readfile, popen, access } from 'fs';
 
 const STATE_PATH = '/var/run/rtc/state.json';
 const SOCK_PATH  = '/var/run/rtc/rtcd.sock';
 const RTCD_BIN   = '/usr/sbin/rtcd';
+const CHRONY_BIN = '/usr/bin/chronyc';
+const TRACK_LOG  = '/var/log/chrony/tracking.log';
 
-function run_ctl(req) {
-	const safe = replace(req, /[^A-Za-z0-9 _.-]/g, '');
-	const p = popen(`${RTCD_BIN} -C ${SOCK_PATH} '${safe}' 2>/dev/null`, 'r');
+function run_cmd(cmd) {
+	const p = popen(cmd, 'r');
 	if (!p)
 		return null;
 	const out = p.read('all');
 	p.close();
 	return out;
+}
+
+function run_ctl(req) {
+	const safe = replace(req, /[^A-Za-z0-9 _.-]/g, '');
+	return run_cmd(`${RTCD_BIN} -C ${SOCK_PATH} '${safe}' 2>/dev/null`);
 }
 
 function parse_json_safe(raw) {
@@ -31,6 +37,25 @@ function clamp_int(v, lo, hi, def) {
 	if (n < lo) n = lo;
 	if (n > hi) n = hi;
 	return n;
+}
+
+function to_num(v) {
+	if (v == null || v == '' || v == '-')
+		return null;
+	const n = +v;
+	return (n == n) ? n : null;
+}
+
+function split_lines(raw) {
+	if (!raw)
+		return [];
+	const out = [];
+	for (let ln in split(raw, '\n')) {
+		ln = trim(ln);
+		if (length(ln) > 0)
+			push(out, ln);
+	}
+	return out;
 }
 
 function build_action_cmd(a) {
@@ -63,6 +88,353 @@ function build_action_cmd(a) {
 		return `set_alarm ${which} ${en} ${h} ${m} ${sec} ${dd} ${dy} ${mask}`;
 	}
 	return null;
+}
+
+/* ---------- Chrony CSV Parsers & Local Host Lookup ---------- */
+
+function run_chronyc(subcmd, use_N) {
+	if (!access(CHRONY_BIN, 'x'))
+		return null;
+	const flag = use_N ? '-N -c' : '-c';
+	return run_cmd(`${CHRONY_BIN} ${flag} ${subcmd} 2>/dev/null`);
+}
+
+function parse_tracking(raw) {
+	const lines = split_lines(raw);
+	if (length(lines) == 0)
+		return null;
+	const f = split(lines[0], ',');
+	if (length(f) < 14)
+		return null;
+	return {
+		ref_id: f[0],
+		ref_name: f[1],
+		stratum: to_num(f[2]),
+		ref_time: to_num(f[3]),
+		sys_offset_s: to_num(f[4]),
+		last_offset_s: to_num(f[5]),
+		rms_offset_s: to_num(f[6]),
+		freq_ppm: to_num(f[7]),
+		resid_freq_ppm: to_num(f[8]),
+		skew_ppm: to_num(f[9]),
+		root_delay_s: to_num(f[10]),
+		root_disp_s: to_num(f[11]),
+		update_iv_s: to_num(f[12]),
+		leap: f[13]
+	};
+}
+
+function parse_activity(raw) {
+	const lines = split_lines(raw);
+	if (length(lines) == 0)
+		return null;
+	const f = split(lines[0], ',');
+	if (length(f) < 5)
+		return null;
+	return {
+		online: to_num(f[0]) ?? 0,
+		offline: to_num(f[1]) ?? 0,
+		burst_online: to_num(f[2]) ?? 0,
+		burst_offline: to_num(f[3]) ?? 0,
+		unresolved: to_num(f[4]) ?? 0
+	};
+}
+
+function parse_serverstats(raw) {
+	const lines = split_lines(raw);
+	if (length(lines) == 0)
+		return null;
+	const f = split(lines[0], ',');
+	if (length(f) < 15)
+		return null;
+	return {
+		ntp_rx: to_num(f[0]) ?? 0,
+		ntp_drop: to_num(f[1]) ?? 0,
+		cmd_rx: to_num(f[2]) ?? 0,
+		cmd_drop: to_num(f[3]) ?? 0,
+		log_drop: to_num(f[4]) ?? 0,
+		ntske_acc: to_num(f[5]) ?? 0,
+		ntske_drop: to_num(f[6]) ?? 0,
+		ntp_auth: to_num(f[7]) ?? 0,
+		ntp_xleave: to_num(f[8]) ?? 0,
+		ts_held: to_num(f[9]) ?? 0,
+		ts_span: to_num(f[10]) ?? 0,
+		rx_daemon_ts: to_num(f[11]) ?? 0,
+		tx_daemon_ts: to_num(f[12]) ?? 0,
+		rx_kernel_ts: to_num(f[13]) ?? 0,
+		tx_kernel_ts: to_num(f[14]) ?? 0,
+		rx_hw_ts: to_num(f[15]) ?? 0,
+		tx_hw_ts: to_num(f[16]) ?? 0
+	};
+}
+
+function parse_sources_merged(src_raw, stat_raw, auth_raw, sel_raw) {
+	const stat_map = {}, auth_map = {}, sel_map = {};
+
+	for (let ln in split_lines(stat_raw)) {
+		const f = split(ln, ',');
+		if (length(f) >= 8) {
+			stat_map[f[0]] = {
+				np: to_num(f[1]), nr: to_num(f[2]), span: to_num(f[3]),
+				freq_ppm: to_num(f[4]), skew_ppm: to_num(f[5]),
+				est_offset_s: to_num(f[6]), std_dev_s: to_num(f[7])
+			};
+		}
+	}
+	for (let ln in split_lines(auth_raw)) {
+		const f = split(ln, ',');
+		if (length(f) >= 10) {
+			auth_map[f[0]] = {
+				mode: f[1], key_id: to_num(f[2]), type: to_num(f[3]),
+				klen: to_num(f[4]), last_s: to_num(f[5]), atmp: to_num(f[6]),
+				nak: to_num(f[7]), cookies: to_num(f[8]), clen: to_num(f[9])
+			};
+		}
+	}
+	for (let ln in split_lines(sel_raw)) {
+		const f = split(ln, ',');
+		if (length(f) >= 18) {
+			sel_map[f[1]] = {
+				sel_state: f[0], auth_ok: f[2] == 'Y',
+				last_s: to_num(f[13]), score: to_num(f[14]),
+				lo_s: to_num(f[15]), hi_s: to_num(f[16]), leap: f[17]
+			};
+		}
+	}
+
+	const out = [];
+	for (let ln in split_lines(src_raw)) {
+		const f = split(ln, ',');
+		if (length(f) < 10)
+			continue;
+		const name = f[2];
+		const st = stat_map[name];
+		const au = auth_map[name];
+		const se = sel_map[name];
+		push(out, {
+			mode: f[0],
+			state: f[1],
+			name: name,
+			stratum: to_num(f[3]),
+			poll: to_num(f[4]),
+			reach: f[5],
+			last_rx: to_num(f[6]),
+			orig_offset_s: to_num(f[7]),
+			adj_offset_s: to_num(f[8]),
+			err_s: to_num(f[9]),
+			stats: st ?? null,
+			auth: au ?? null,
+			sel: se ?? null
+		});
+	}
+	return out;
+}
+
+function parse_ntpdata(raw) {
+	const out = [];
+	for (let ln in split_lines(raw)) {
+		const f = split(ln, ',');
+		if (length(f) < 36)
+			continue;
+		push(out, {
+			remote: f[0],
+			remote_id: f[1],
+			port: to_num(f[2]),
+			local: f[3],
+			leap: f[5],
+			version: to_num(f[6]),
+			mode: f[7],
+			stratum: to_num(f[8]),
+			poll: to_num(f[9]),
+			precision: to_num(f[11]),
+			root_delay_s: to_num(f[13]),
+			root_disp_s: to_num(f[14]),
+			ref_id: f[16] || f[15],
+			ref_time: to_num(f[17]),
+			offset_s: to_num(f[18]),
+			peer_delay_s: to_num(f[19]),
+			peer_disp_s: to_num(f[20]),
+			resp_time_s: to_num(f[21]),
+			jitter_asym: to_num(f[22]),
+			tests: `${f[23]} ${f[24]} ${f[25]}`,
+			interleaved: f[26] == 'Yes',
+			auth: f[27] == 'Yes',
+			tx_ts: f[28],
+			rx_ts: f[29],
+			total_tx: to_num(f[30]) ?? 0,
+			total_rx: to_num(f[31]) ?? 0,
+			valid_rx: to_num(f[32]) ?? 0,
+			good_rx: to_num(f[33]) ?? 0,
+			kernel_rx: to_num(f[35]) ?? 0
+		});
+	}
+	return out;
+}
+
+function load_host_table() {
+	const by_ip = {};
+
+	const set_entry = function(ip, host, mac, iface, src) {
+		if (!ip) return;
+		if (!by_ip[ip])
+			by_ip[ip] = { host: '', mac: '', iface: '', src: '' };
+		if (host && host != '*' && !by_ip[ip].host) {
+			by_ip[ip].host = host;
+			by_ip[ip].src = src;
+		}
+		if (mac && mac != '00:00:00:00:00:00' && !by_ip[ip].mac)
+			by_ip[ip].mac = lc(mac);
+		if (iface && !by_ip[ip].iface)
+			by_ip[ip].iface = iface;
+	};
+
+	for (let ln in split_lines(readfile('/tmp/dhcp.leases'))) {
+		const f = split(ln, /\s+/);
+		if (length(f) >= 4)
+			set_entry(f[2], f[3], f[1], 'br-lan', 'dhcp');
+	}
+	for (let ln in split_lines(readfile('/etc/hosts'))) {
+		if (substr(ln, 0, 1) == '#') continue;
+		const f = split(ln, /\s+/);
+		if (length(f) >= 2)
+			set_entry(f[0], f[1], '', 'local', 'hosts');
+	}
+	for (let ln in split_lines(readfile('/proc/net/arp'))) {
+		if (index(ln, 'IP address') == 0) continue;
+		const f = split(ln, /\s+/);
+		if (length(f) >= 6)
+			set_entry(f[0], '', f[3], f[5], 'arp');
+	}
+	const hints = parse_json_safe(run_cmd('ubus call luci-rpc getHostHints 2>/dev/null'));
+	if (hints && type(hints) == 'object') {
+		for (let mac, info in hints) {
+			const name = info?.name ?? '';
+			for (let ip in (info?.ipaddrs ?? []))
+				set_entry(ip, name, mac, 'br-lan', 'hints');
+			for (let ip6 in (info?.ip6addrs ?? []))
+				set_entry(ip6, name, mac, 'br-lan', 'hints');
+		}
+	}
+	return by_ip;
+}
+
+function parse_clients(raw, host_map) {
+	const out = [];
+	for (let ln in split_lines(raw)) {
+		const f = split(ln, ',');
+		if (length(f) < 10)
+			continue;
+		const ip = f[0];
+		const h = host_map[ip] ?? {};
+		const ntp_last = to_num(f[5]);
+		const cmd_last = to_num(f[9]);
+		const ntp_iv = to_num(f[3]);
+		push(out, {
+			ip: ip,
+			host: h.host || ((ip == '127.0.0.1' || ip == '::1') ? 'localhost' : ''),
+			mac: h.mac || '',
+			iface: h.iface || ((ip == '127.0.0.1' || ip == '::1') ? 'lo' : ''),
+			ntp_pkts: to_num(f[1]) ?? 0,
+			ntp_drop: to_num(f[2]) ?? 0,
+			ntp_iv: (ntp_iv != null && ntp_iv < 127) ? ntp_iv : null,
+			ntp_last_s: (ntp_last != null && ntp_last < 4000000000) ? ntp_last : null,
+			cmd_pkts: to_num(f[6]) ?? 0,
+			cmd_drop: to_num(f[7]) ?? 0,
+			cmd_last_s: (cmd_last != null && cmd_last < 4000000000) ? cmd_last : null
+		});
+	}
+	return out;
+}
+
+function read_tracking_history(max_rows) {
+	const raw = readfile(TRACK_LOG);
+	if (!raw)
+		return [];
+	const lines = split_lines(raw);
+	const out = [];
+	let start = length(lines) - max_rows;
+	if (start < 0) start = 0;
+	for (let i = start; i < length(lines); i++) {
+		const ln = lines[i];
+		if (substr(ln, 0, 1) == '=' || index(ln, 'Date') >= 0)
+			continue;
+		const f = split(ln, /\s+/);
+		if (length(f) < 13)
+			continue;
+		if (f[3] == '0')
+			continue;
+		push(out, [
+			`${f[0]} ${f[1]}`,
+			to_num(f[6]),   /* offset s */
+			to_num(f[4]),   /* freq ppm */
+			to_num(f[10]),  /* root delay s */
+			to_num(f[11]),  /* root disp s */
+			to_num(f[3])    /* stratum */
+		]);
+	}
+	return out;
+}
+
+function collect_chrony_snapshot(include_hist) {
+	if (!access(CHRONY_BIN, 'x'))
+		return { ok: false, installed: false, error: 'chronyc not installed' };
+	const tr_raw = run_chronyc('tracking', true);
+	const tracking = parse_tracking(tr_raw);
+	if (!tracking)
+		return { ok: false, installed: true, error: 'chronyd not running or unreachable' };
+	const activity = parse_activity(run_chronyc('activity', true));
+	const serverstats = parse_serverstats(run_chronyc('serverstats', true));
+	const sources = parse_sources_merged(
+		run_chronyc('sources', true),
+		run_chronyc('sourcestats', true),
+		run_chronyc('authdata', true),
+		run_chronyc('selectdata', true)
+	);
+	const ntpdata = parse_ntpdata(run_chronyc('ntpdata', true));
+	const host_map = load_host_table();
+	const clients = parse_clients(run_chronyc('clients', true), host_map);
+	const nts_active = length(filter(sources, s => s.auth && s.auth.mode == 'NTS'));
+	const nts_server = access('/var/etc/chrony.d/20-nts-server.conf', 'r') ? true : false;
+	const pps_ref = access('/var/etc/chrony.d/21-pps.conf', 'r') ? true : false;
+	const res = {
+		ok: true,
+		installed: true,
+		nts_active: nts_active,
+		nts_server: nts_server,
+		pps_refclock: pps_ref,
+		tracking: tracking,
+		activity: activity,
+		serverstats: serverstats,
+		sources: sources,
+		ntpdata: ntpdata,
+		clients: clients
+	};
+	if (include_hist)
+		res.history = read_tracking_history(120);
+	return res;
+}
+
+function run_chrony_action(act) {
+	if (!access(CHRONY_BIN, 'x'))
+		return { ok: false, msg: 'chronyc not installed' };
+	const allowed = {
+		burst: 'burst 4/4',
+		refresh: 'refresh',
+		reload_sources: 'reload sources',
+		reset_sources: 'reset sources',
+		makestep: 'makestep',
+		cyclelogs: 'cyclelogs',
+		dump: 'dump',
+		online: 'online',
+		offline: 'offline',
+		clients_reset: 'clients -r'
+	};
+	const cmd = allowed[act ?? ''];
+	if (!cmd)
+		return { ok: false, msg: 'unsupported chrony action' };
+	const out = trim(run_cmd(`${CHRONY_BIN} ${cmd} 2>&1`) ?? '');
+	const ok = (index(out, '200 OK') >= 0) || (length(out) == 0) || (index(out, '50') != 0);
+	return { ok: ok, msg: length(out) > 0 ? out : `${act} executed` };
 }
 
 const methods = {
@@ -122,6 +494,39 @@ const methods = {
 			if (!cmd)
 				return { ok: false, msg: 'unsupported action' };
 			return parse_json_safe(run_ctl(cmd)) ?? { ok: false, msg: 'rtcd unavailable' };
+		}
+	},
+
+	chrony: {
+		args: { history: true },
+		call: function(request) {
+			const want_hist = (request.args?.history == null) ? true : !!request.args.history;
+			return collect_chrony_snapshot(want_hist);
+		}
+	},
+
+	chrony_client_lookup: {
+		args: { query: '' },
+		call: function(request) {
+			if (!access(CHRONY_BIN, 'x'))
+				return { ok: false, clients: [], total: 0, error: 'chronyc not installed' };
+			const q = lc(trim(request.args?.query ?? ''));
+			const host_map = load_host_table();
+			const all = parse_clients(run_chronyc('clients', true), host_map);
+			const matched = length(q) == 0 ? all : filter(all, c =>
+				index(lc(c.ip), q) >= 0 ||
+				index(lc(c.host), q) >= 0 ||
+				index(lc(c.mac), q) >= 0 ||
+				index(lc(c.iface), q) >= 0
+			);
+			return { ok: true, query: q, total: length(all), matched: length(matched), clients: matched };
+		}
+	},
+
+	chrony_action: {
+		args: { action: 'burst' },
+		call: function(request) {
+			return run_chrony_action(request.args?.action);
 		}
 	}
 };

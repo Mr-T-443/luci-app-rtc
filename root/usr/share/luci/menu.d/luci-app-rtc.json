@@ -10,11 +10,19 @@
 		}
 	},
 	"admin/status/rtc/dashboard": {
-		"title": "Dashboard",
+		"title": "DS3231 RTC",
 		"order": 10,
 		"action": {
 			"type": "view",
 			"path": "status/rtc/dashboard"
+		}
+	},
+	"admin/status/rtc/chrony": {
+		"title": "Chrony NTP / NTS",
+		"order": 15,
+		"action": {
+			"type": "view",
+			"path": "status/rtc/chrony"
 		}
 	},
 	"admin/status/rtc/config": {
