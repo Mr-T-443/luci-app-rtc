@@ -1,0 +1,129 @@
+'use strict';
+
+import { readfile, popen } from 'fs';
+
+const STATE_PATH = '/var/run/rtc/state.json';
+const SOCK_PATH  = '/var/run/rtc/rtcd.sock';
+const RTCD_BIN   = '/usr/sbin/rtcd';
+
+function run_ctl(req) {
+	const safe = replace(req, /[^A-Za-z0-9 _.-]/g, '');
+	const p = popen(`${RTCD_BIN} -C ${SOCK_PATH} '${safe}' 2>/dev/null`, 'r');
+	if (!p)
+		return null;
+	const out = p.read('all');
+	p.close();
+	return out;
+}
+
+function parse_json_safe(raw) {
+	if (!raw || length(raw) == 0)
+		return null;
+	try {
+		return json(raw);
+	} catch (e) {
+		return null;
+	}
+}
+
+function clamp_int(v, lo, hi, def) {
+	let n = int(v ?? def);
+	if (n < lo) n = lo;
+	if (n > hi) n = hi;
+	return n;
+}
+
+function build_action_cmd(a) {
+	const act = a?.action ?? '';
+	if (act == 'sync_sys_to_rtc')
+		return a.force ? 'sync_sys_to_rtc force' : 'sync_sys_to_rtc';
+	if (act == 'sync_rtc_to_sys')
+		return a.force ? 'sync_rtc_to_sys force' : 'sync_rtc_to_sys';
+	if (act == 'force_conv' || act == 'clear_osf' || act == 'clear_alarms' || act == 'clear_all_flags')
+		return act;
+	if (act == 'set_aging')
+		return `set_aging ${clamp_int(a.aging, -128, 127, 0)}`;
+	if (act == 'set_ctrl') {
+		const rate = clamp_int(a.sqw_rate, 0, 3, 0);
+		const intcn = a.intcn ? 1 : 0;
+		const bbsqw = a.bbsqw ? 1 : 0;
+		const eosc = (a.eosc_enable == null || a.eosc_enable) ? 1 : 0;
+		const en32 = a.en32khz ? 1 : 0;
+		return `set_ctrl ${rate} ${intcn} ${bbsqw} ${eosc} ${en32}`;
+	}
+	if (act == 'set_alarm') {
+		const which = clamp_int(a.alarm, 1, 2, 1);
+		const en = a.enable ? 1 : 0;
+		const h = clamp_int(a.hour, 0, 23, 0);
+		const m = clamp_int(a.min, 0, 59, 0);
+		const sec = clamp_int(a.sec, 0, 59, 0);
+		const dd = clamp_int(a.day_date, 1, 31, 1);
+		const dy = a.dy_dt ? 1 : 0;
+		const mask = clamp_int(a.mask, 0, 15, 0);
+		return `set_alarm ${which} ${en} ${h} ${m} ${sec} ${dd} ${dy} ${mask}`;
+	}
+	return null;
+}
+
+const methods = {
+	status: {
+		call: function() {
+			const data = parse_json_safe(readfile(STATE_PATH));
+			return data ?? { ok: false, daemon: null, ds3231: null, pps: null, ntp: null, eeprom: null };
+		}
+	},
+
+	history: {
+		args: { limit: 300 },
+		call: function(request) {
+			const lim = clamp_int(request.args?.limit, 1, 1800, 300);
+			return parse_json_safe(run_ctl(`history ${lim}`)) ?? { samples: [] };
+		}
+	},
+
+	export_jsonl: {
+		args: { limit: 600 },
+		call: function(request) {
+			const lim = clamp_int(request.args?.limit, 1, 1800, 600);
+			return { jsonl: run_ctl(`export ${lim}`) ?? '' };
+		}
+	},
+
+	eeprom: {
+		args: { offset: 0, len: 256 },
+		call: function(request) {
+			const off = clamp_int(request.args?.offset, 0, 65280, 0);
+			const len = clamp_int(request.args?.len, 16, 256, 256);
+			return parse_json_safe(run_ctl(`eeprom ${off} ${len}`)) ?? { ok: false, error: 'rtcd unavailable' };
+		}
+	},
+
+	action: {
+		args: {
+			action: 'force_conv',
+			force: false,
+			aging: 0,
+			sqw_rate: 0,
+			intcn: false,
+			bbsqw: false,
+			eosc_enable: true,
+			en32khz: true,
+			alarm: 1,
+			enable: false,
+			hour: 0,
+			min: 0,
+			sec: 0,
+			day_date: 1,
+			dy_dt: false,
+			mask: 0
+		},
+		call: function(request) {
+			const cmd = build_action_cmd(request.args);
+			if (!cmd)
+				return { ok: false, msg: 'unsupported action' };
+			return parse_json_safe(run_ctl(cmd)) ?? { ok: false, msg: 'rtcd unavailable' };
+		}
+	}
+};
+
+return { 'luci.rtc': methods };
