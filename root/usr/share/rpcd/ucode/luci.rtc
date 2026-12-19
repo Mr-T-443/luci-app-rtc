@@ -305,15 +305,17 @@ function load_host_table() {
 		if (length(f) >= 6)
 			set_entry(f[0], '', f[3], f[5], 'arp');
 	}
-	const hints = parse_json_safe(run_cmd('ubus call luci-rpc getHostHints 2>/dev/null'));
-	if (hints && type(hints) == 'object') {
-		for (let mac, info in hints) {
-			const name = info?.name ?? '';
-			for (let ip in (info?.ipaddrs ?? []))
-				set_entry(ip, name, mac, 'br-lan', 'hints');
-			for (let ip6 in (info?.ip6addrs ?? []))
-				set_entry(ip6, name, mac, 'br-lan', 'hints');
-		}
+	/* Read DHCPv6/odhcpd leases & IPv6 neighbor table directly (never call ubus inside rpcd) */
+	for (let ln in split_lines(readfile('/tmp/hosts/odhcpd'))) {
+		if (substr(ln, 0, 1) == '#') continue;
+		const f = split(ln, /\s+/);
+		if (length(f) >= 2)
+			set_entry(f[0], f[1], '', 'br-lan', 'odhcpd');
+	}
+	for (let ln in split_lines(run_cmd('ip -6 neigh show 2>/dev/null'))) {
+		const f = split(ln, /\s+/);
+		if (length(f) >= 5 && f[1] == 'dev' && f[3] == 'lladdr')
+			set_entry(f[0], '', f[4], f[2], 'ndp');
 	}
 	return by_ip;
 }
