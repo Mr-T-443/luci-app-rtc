@@ -1,5 +1,5 @@
-rtcd
-rtcd-san
+/rtcd
+/rtcd-san
 *.o
 *.gcda
 *.gcno

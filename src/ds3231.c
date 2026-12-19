@@ -126,9 +126,9 @@ static bool mock_reg_write(const struct rtcd_cfg *c, uint8_t reg, uint8_t val)
 	fd = open(path, O_WRONLY | O_CLOEXEC);
 	if (fd < 0)
 		return false;
-	(void)write(fd, regs, DS3231_REG_COUNT);
+	ssize_t n = write(fd, regs, DS3231_REG_COUNT);
 	close(fd);
-	return true;
+	return n == DS3231_REG_COUNT;
 }
 
 static bool i2c_read_regs(const struct rtcd_cfg *c, uint8_t regs[DS3231_REG_COUNT])

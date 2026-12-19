@@ -1,0 +1,66 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+START=94
+STOP=11
+USE_PROCD=1
+
+PROG=/usr/sbin/rtcd
+STATE_DIR=/var/run/rtc
+
+start_service() {
+	local enabled i2c_bus i2c_addr rtc_dev rtc_sys pps_sys eeprom_path
+	local poll_s history_size apply_on_start eosc_enable sqw_mode sqw_rate
+	local bbsqw en32khz aging_offset auto_sync_s
+
+	config_load rtc
+	config_get_bool enabled main enabled 1
+	[ "$enabled" -eq 1 ] || return 0
+
+	config_get i2c_bus main i2c_bus '0'
+	config_get i2c_addr main i2c_addr '0x68'
+	config_get rtc_dev main rtc_dev '/dev/rtc0'
+	config_get rtc_sys main rtc_sys 'rtc0'
+	config_get pps_sys main pps_sys 'pps0'
+	config_get eeprom_path main eeprom_path '/sys/bus/i2c/devices/0-0057/eeprom'
+	config_get poll_s main poll_s '2'
+	config_get history_size main history_size '300'
+	config_get_bool apply_on_start main apply_on_start 0
+	config_get_bool eosc_enable main eosc_enable 1
+	config_get_bool sqw_mode main sqw_mode 0
+	config_get sqw_rate main sqw_rate '0'
+	config_get_bool bbsqw main bbsqw 0
+	config_get_bool en32khz main en32khz 1
+	config_get aging_offset main aging_offset '0'
+	config_get auto_sync_s main auto_sync_s '10800'
+
+	mkdir -p "$STATE_DIR"
+	chmod 755 "$STATE_DIR"
+
+	procd_open_instance rtcd
+	procd_set_param command "$PROG" \
+		-b "$i2c_bus" \
+		-a "$i2c_addr" \
+		-d "$rtc_dev" \
+		-r "$rtc_sys" \
+		-P "$pps_sys" \
+		-e "$eeprom_path" \
+		-p "$poll_s" \
+		-H "$history_size" \
+		-S "$auto_sync_s" \
+		-A "$apply_on_start" \
+		-O "$eosc_enable" \
+		-N "$sqw_mode" \
+		-Q "$sqw_rate" \
+		-B "$bbsqw" \
+		-K "$en32khz" \
+		-G "$aging_offset" \
+		-s "$STATE_DIR"
+	procd_set_param respawn 3600 5 5
+	procd_set_param stderr 1
+	procd_close_instance
+}
+
+service_triggers() {
+	procd_add_reload_trigger "rtc"
+}
