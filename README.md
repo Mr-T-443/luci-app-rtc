@@ -18,3 +18,15 @@ make audit
 ```
 
 Runs ASan/UBSan + release C tests (`tests/test-rtcd.py`), Node LuCI view tests (`tests/test-views.cjs`), `sh -n`, JSON validation, `actionlint`, `cppcheck`, and `lizard -C 10`.
+
+---
+
+## License & Credits
+
+Repository license: **`GPL-2.0-or-later`** (see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE)).
+
+### Reusing This Repository
+If you fork, redistribute, or bundle `luci-app-rtc` in firmware or packages, please keep all copyright and license notices intact (required under GPL-2.0) and credit **Mr-T-443** with a link to [`Mr-T-443/luci-app-rtc`](https://github.com/Mr-T-443/luci-app-rtc) and any issues or discussions you reference.
+
+### Credits
+- **[OpenWrt](https://github.com/openwrt/openwrt)** & **[LuCI](https://github.com/openwrt/luci)** — OpenWrt 25.12 `ucode`, `rpcd`, and JS UI framework.

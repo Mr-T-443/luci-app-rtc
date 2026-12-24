@@ -1,0 +1,24 @@
+Copyright (c) 2026 Mr-T-443 (https://github.com/Mr-T-443)
+Repository: https://github.com/Mr-T-443/luci-app-rtc
+License: GPL-2.0-or-later (see LICENSE)
+
+All SPDX-tagged source files are GPL-2.0-or-later.
+
+================================================================================
+Attribution & Reuse Notice
+================================================================================
+Under GPL-2.0-or-later, redistributors and derivative works must keep all copyright,
+license, and modification notices intact (no additional legal restrictions are
+added beyond the terms of GPL-2.0-or-later).
+
+If you use, fork, redistribute, build firmware images from, or publish work
+based on this repository, please credit Mr-T-443 with a link to this repository
+and any relevant issues, pull requests, or discussions you rely on:
+- Credit Mr-T-443 with a link to `https://github.com/Mr-T-443/luci-app-rtc` (and any relevant issues/discussions you reference).
+
+================================================================================
+Third-Party & Upstream Attributions
+================================================================================
+Upstream Credits:
+- OpenWrt & LuCI (https://github.com/openwrt/openwrt | https://github.com/openwrt/luci)
+  OpenWrt 25.12 LuCI JS / ucode / rpcd framework and Linux PPS / adjtimex / I2C interfaces.
